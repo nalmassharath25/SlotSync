@@ -6,6 +6,7 @@ import morgan from "morgan";
 import authRoutes from "./modules/auth/auth.routes.js";
 import providerRoutes from "./modules/providers/provider.routes.js";
 import serviceRoutes from "./modules/services/service.routes.js";
+import availabilityRoutes from "./modules/availability/availability.routes.js";
 
 const app = express();
 
@@ -42,6 +43,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/providers", providerRoutes);
 app.use("/api/services", serviceRoutes);
+app.use("/api/availability", availabilityRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
