@@ -7,6 +7,7 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import providerRoutes from "./modules/providers/provider.routes.js";
 import serviceRoutes from "./modules/services/service.routes.js";
 import availabilityRoutes from "./modules/availability/availability.routes.js";
+import appointmentRoutes from "./modules/appointments/appointment.routes.js";
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/providers", providerRoutes);
 app.use("/api/services", serviceRoutes);
 app.use("/api/availability", availabilityRoutes);
+app.use("/api/appointments", appointmentRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
