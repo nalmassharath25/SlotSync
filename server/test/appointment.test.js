@@ -217,6 +217,63 @@ test("booking derives duration, price, owner, and end time from stored records",
   }
 });
 
+test("inactive providers cannot receive new bookings", async () => {
+  const customer = makeUser();
+  const providerId = new mongoose.Types.ObjectId();
+  const serviceId = new mongoose.Types.ObjectId();
+  const startAt = futureStart();
+  let providerFilter;
+  let transactionStarted = false;
+  const originalStartSession = mongoose.startSession;
+  mongoose.startSession = async () => {
+    transactionStarted = true;
+    throw new Error("Inactive provider should be rejected before transaction");
+  };
+
+  try {
+    await withModelMocks({
+      provider: {
+        findOne: (filter) => {
+          providerFilter = filter;
+          return queryChain(null);
+        },
+      },
+      service: {
+        findOne: () => queryChain({
+          _id: serviceId,
+          providerId,
+          durationMinutes: 30,
+          name: "Consultation",
+          priceMinor: 1000,
+          currency: "INR",
+        }),
+      },
+      availability: {
+        findOne: () => queryChain({
+          timezone: "UTC",
+          weeklySchedule: [],
+          exceptions: [],
+        }),
+      },
+    }, async () => assert.rejects(
+      createCustomerAppointment(customer._id.toString(), {
+        providerId: providerId.toString(),
+        serviceId: serviceId.toString(),
+        startAt: startAt.toISOString(),
+      }),
+      { statusCode: 404 }
+    ));
+  } finally {
+    mongoose.startSession = originalStartSession;
+  }
+
+  assert.deepEqual(providerFilter, {
+    _id: providerId.toString(),
+    isActive: true,
+  });
+  assert.equal(transactionStarted, false);
+});
+
 test("provider appointment listing and status changes require provider role", async () => {
   const customer = makeUser();
   const response = await withAuth(customer, (authorized) =>
