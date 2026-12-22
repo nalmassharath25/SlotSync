@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import authRoutes from "./modules/auth/auth.routes.js";
 
 const app = express();
 
@@ -36,6 +37,7 @@ app.get("/api/health", (req, res) => {
     timestamp: new Date().toISOString()
   });
 });
+app.use("/api/auth", authRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
@@ -49,7 +51,14 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   console.error(err.message);
 
-  const status = err.status || 500;
+  const errorStatus = err.statusCode ?? err.status;
+
+const status =
+  Number.isInteger(errorStatus) &&
+  errorStatus >= 400 &&
+  errorStatus <= 599
+    ? errorStatus
+    : 500;
 
   res.status(status).json({
     success: false,
