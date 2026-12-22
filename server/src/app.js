@@ -4,6 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import authRoutes from "./modules/auth/auth.routes.js";
+import providerRoutes from "./modules/providers/provider.routes.js";
 
 const app = express();
 
@@ -38,6 +39,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 app.use("/api/auth", authRoutes);
+app.use("/api/providers", providerRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
