@@ -276,27 +276,35 @@ test("admin provider listing supports active filtering and omits user data", asy
 
 test("admin can activate or deactivate a provider without changing other fields", async () => {
   const admin = makeUser();
-  const provider = makeProvider({ isActive: false });
+  const provider = makeProvider({ isActive: true });
   let filter;
-  let update;
-  const response = await withModelMocks({
+  const updates = [];
+  const [response, activated] = await withModelMocks({
     provider: {
       findOneAndUpdate: (query, changes) => {
         filter = query;
-        update = changes;
+        updates.push(changes);
+        provider.isActive = changes.$set.isActive;
         return queryChain(provider);
       },
     },
-  }, () => withAuth(admin, (authorized) =>
-    authorized
+  }, () => withAuth(admin, async (authorized) => {
+    const deactivated = await authorized
       .patch(`/api/admin/providers/${provider._id}/status`)
-      .send({ isActive: false })
-  ));
+      .send({ isActive: false });
+    const activated = await authorized
+      .patch(`/api/admin/providers/${provider._id}/status`)
+      .send({ isActive: true });
+    return [deactivated, activated];
+  }));
 
   assert.equal(response.status, 200);
   assert.deepEqual(filter, { _id: provider._id.toString() });
-  assert.deepEqual(update, { $set: { isActive: false } });
+  assert.deepEqual(updates[0], { $set: { isActive: false } });
   assert.equal(response.body.data.provider.isActive, false);
+  assert.equal(activated.status, 200);
+  assert.deepEqual(updates[1], { $set: { isActive: true } });
+  assert.equal(activated.body.data.provider.isActive, true);
 });
 
 test("admin provider status rejects malformed IDs, extra fields, and missing providers", async () => {

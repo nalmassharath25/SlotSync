@@ -6,7 +6,9 @@
   "scripts": {
     "test": "node --test",
     "dev": "node --env-file=.env --watch src/server.js",
-    "start": "node --env-file=.env src/server.js"
+    "start": "node --env-file=.env src/server.js",
+    "seed:dev": "node src/scripts/seed-dev-accounts.js",
+    "dev:local": "node --watch src/server.js"
   },
   "keywords": [],
   "author": "",

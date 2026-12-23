@@ -30,6 +30,13 @@ export const getMyProviderProfile = async (req, res, next) => {
       data: { provider },
     });
   } catch (error) {
+    if (error.statusCode === 404) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found. Create your business profile to continue.",
+        code: "PROVIDER_PROFILE_NOT_FOUND",
+      });
+    }
     return next(error);
   }
 };

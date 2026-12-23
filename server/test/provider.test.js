@@ -209,6 +209,19 @@ test("GET /api/providers/me requires provider authorization and uses the user ID
   assert.equal(filter.isActive, true);
 });
 
+test("GET /api/providers/me returns a clear 404 when an authorized provider has no profile", async () => {
+  const user = providerUser();
+  const response = await withProviderMocks({
+    findOne: () => queryChain(null),
+  }, () => withAuth(user, (authorizedRequest) =>
+    authorizedRequest.get("/api/providers/me")
+  ));
+
+  assert.equal(response.status, 404);
+  assert.equal(response.body.code, "PROVIDER_PROFILE_NOT_FOUND");
+  assert.match(response.body.message, /Create your business profile/);
+});
+
 test("provider self-service endpoints return 401 without authentication", async () => {
   const response = await request(app)
     .get("/api/providers/me");

@@ -10,12 +10,15 @@ import Availability from "../src/modules/availability/availability.model.js";
 import Provider from "../src/modules/providers/provider.model.js";
 import Service from "../src/modules/services/service.model.js";
 import User from "../src/modules/users/user.model.js";
-import { getDedicatedMongoTestUri } from "./support/mongo-test-config.js";
+import {
+  getDedicatedMongoTestUri,
+  verifyDedicatedMongoTestConnection,
+} from "./support/mongo-test-config.js";
 
 const mongoUri = getDedicatedMongoTestUri();
 const skipReason = mongoUri
   ? false
-  : "Set SLOTSYNC_TEST_MONGODB_URI to a local replica-set database ending in _test";
+  : "Set SLOTSYNC_TEST_MONGODB_URI to the isolated local slotsync_integration_test replica-set URI";
 
 test("concurrent overlapping bookings allow only one transaction to commit", {
   skip: skipReason,
@@ -26,8 +29,7 @@ test("concurrent overlapping bookings allow only one transaction to commit", {
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
   const created = { users: [], providers: [], services: [], availabilities: [], appointments: [] };
   try {
-    const topology = await mongoose.connection.db.admin().command({ hello: 1 });
-    assert.ok(topology.setName, "Dedicated test MongoDB must run as a replica set");
+    await verifyDedicatedMongoTestConnection(mongoose.connection);
 
     const customerA = await User.create({
       name: "Concurrency Customer A",
@@ -64,6 +66,13 @@ test("concurrent overlapping bookings allow only one transaction to commit", {
       priceMinor: 1000,
     });
     created.services.push(service._id);
+    const longService = await Service.create({
+      providerId: provider._id,
+      name: "Long Test Appointment",
+      durationMinutes: 60,
+      priceMinor: 2000,
+    });
+    created.services.push(longService._id);
 
     const startAt = new Date(Date.now() + 3 * 24 * 60 * 60_000);
     startAt.setUTCHours(10, 0, 0, 0);
@@ -81,6 +90,28 @@ test("concurrent overlapping bookings allow only one transaction to commit", {
 
     const authorize = (user) =>
       `Bearer ${generateToken(user._id)}`;
+    const longStart = new Date(startAt.getTime() - 60 * 60_000);
+    const longBooking = await request(app)
+      .post("/api/appointments")
+      .set("Authorization", authorize(customerA))
+      .send({
+        providerId: provider._id.toString(),
+        serviceId: longService._id.toString(),
+        startAt: longStart.toISOString(),
+      });
+    assert.equal(longBooking.status, 201);
+    created.appointments.push(longBooking.body.data.appointment.id);
+
+    const overlappingBooking = await request(app)
+      .post("/api/appointments")
+      .set("Authorization", authorize(customerB))
+      .send({
+        providerId: provider._id.toString(),
+        serviceId: service._id.toString(),
+        startAt: new Date(longStart.getTime() + 30 * 60_000).toISOString(),
+      });
+    assert.equal(overlappingBooking.status, 409);
+
     const body = {
       providerId: provider._id.toString(),
       serviceId: service._id.toString(),
@@ -100,9 +131,9 @@ test("concurrent overlapping bookings allow only one transaction to commit", {
     const winnerIndex = responses.findIndex((response) => response.status === 201);
     const winningCustomer = winnerIndex === 0 ? customerA : customerB;
     const bookings = await Appointment.find({
-      providerId: provider._id,
-      startAt: { $gte: new Date(`${date}T00:00:00.000Z`) },
-    });
+  providerId: provider._id,
+  startAt: startAt,
+});
     assert.equal(bookings.length, 1);
     created.appointments.push(...bookings.map((appointment) => appointment._id));
 
@@ -124,6 +155,26 @@ test("concurrent overlapping bookings allow only one transaction to commit", {
     assert.equal(rescheduled.body.data.appointment.startAt, movedStart.toISOString());
     const updatedOriginal = await Appointment.findById(original._id);
     assert.equal(updatedOriginal.status, "cancelled");
+
+    const getSlots = () => request(app)
+      .get("/api/availability/slots")
+      .query({
+        providerId: provider._id.toString(),
+        serviceId: service._id.toString(),
+        date,
+      })
+      .set("Authorization", authorize(winningCustomer));
+    const slotsAfterReschedule = (await getSlots()).body.data.slots;
+    assert.ok(slotsAfterReschedule.some((slot) => slot.startAt === startAt.toISOString()));
+    assert.ok(!slotsAfterReschedule.some((slot) => slot.startAt === movedStart.toISOString()));
+
+    const cancelReplacement = await request(app)
+      .patch(`/api/appointments/${rescheduled.body.data.appointment.id}/cancel`)
+      .set("Authorization", authorize(winningCustomer))
+      .send({ reason: "Integration test cleanup" });
+    assert.equal(cancelReplacement.status, 200);
+    const slotsAfterCancellation = (await getSlots()).body.data.slots;
+    assert.ok(slotsAfterCancellation.some((slot) => slot.startAt === movedStart.toISOString()));
   } finally {
     await Appointment.deleteMany({ providerId: { $in: created.providers } });
     await Availability.deleteMany({ _id: { $in: created.availabilities } });
